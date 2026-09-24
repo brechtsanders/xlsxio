@@ -18,7 +18,6 @@ bin/
 doc/
 CMakeFiles/
 cmake-build-debug
-/Makefile
 example_xlsxio_read
 example_xlsxio_read_advanced
 example_xlsxio_write
@@ -33,4 +32,4 @@ ODS/
 issues/
 community/
 build/*.csv
-*.depend
+build/*.depend

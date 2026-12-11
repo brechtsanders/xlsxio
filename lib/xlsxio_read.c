@@ -857,7 +857,7 @@ void main_sheet_get_sheetfile_expat_callback_element_start (void* callbackdata, 
       if ((reltype = get_expat_attr_by_name(atts, X("Type"))) != NULL) {
         if (XML_Char_icmp(reltype, X("http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet")) == 0) {
           const XML_Char* relid = get_expat_attr_by_name(atts, X("Id"));
-          if (XML_Char_icmp(relid, data->sheetrelid) == 0) {
+          if (relid && XML_Char_icmp(relid, data->sheetrelid) == 0) {
             const XML_Char* filename = get_expat_attr_by_name(atts, X("Target"));
             if (filename && *filename) {
               data->sheetfile = join_basepath_filename(data->basepath, filename);

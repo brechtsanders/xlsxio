@@ -1,5 +1,9 @@
 0.2.38
 
+2026-12-11
+
+* PR from  56steve to fix  NULL dereference on <Relationship> without Id - (#156, fixes issues #151 and #155)
+
 0.2.37
 
 2026-09-24

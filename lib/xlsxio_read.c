@@ -1402,7 +1402,9 @@ int xlsxioread_list_sheets_resumable_callback (const XLSXIOCHAR* name, void* cal
 void xlsxioread_find_main_sheet_file_callback (ZIPFILETYPE* zip, const XML_Char* filename, const XML_Char* contenttype, void* callbackdata)
 {
   XML_Char** data = (XML_Char**)callbackdata;
+  XML_Char* previous = *data;
   *data = XML_Char_dup(filename);
+  free(previous);
 }
 
 DLL_EXPORT_XLSXIO xlsxioreadersheetlist xlsxioread_sheetlist_open (xlsxioreader handle)

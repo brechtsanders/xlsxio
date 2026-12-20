@@ -1,6 +1,8 @@
 0.2.39
 
  * fix memory leak in xlsxioread_sheet_next_cell() reported by Zackary Loevseth
+ * PR from bararchy to restrict maximum number of colums to avoid denial of service (#153)
+ * PR to fix memory leak when multiple main workbook overrides are present (#157)
 
 0.2.38
 

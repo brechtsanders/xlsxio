@@ -54,6 +54,8 @@
 #define PARSE_BUFFER_SIZE 256
 //#define PARSE_BUFFER_SIZE 4
 
+#define EXCEL_MAXIMUM_COLUMNS 16384
+
 static const XLSXIOCHAR* xlsx_content_type = X("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml");
 static const XLSXIOCHAR* xlsm_content_type = X("application/vnd.ms-excel.sheet.macroEnabled.main+xml");
 static const XLSXIOCHAR* xltx_content_type = X("application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml");
@@ -337,13 +339,18 @@ size_t get_col_nr (const XML_Char* A1col)
   size_t result = 0;
   if (p) {
     while (*p) {
-      if (*p >= 'A' && *p <= 'Z')
+      if (*p >= 'A' && *p <= 'Z') {
         result = result * 26 + (*p - 'A') + 1;
-      else if (*p >= 'a' && *p <= 'z')
+      } else if (*p >= 'a' && *p <= 'z') {
         result = result * 26 + (*p - 'a') + 1;
-      else if (*p >= '0' && *p <= '9' && p != A1col)
+      } else if (*p >= '0' && *p <= '9' && p != A1col) {
+        if (result > EXCEL_MAXIMUM_COLUMNS)
+          break;
         return result;
-      else
+      } else {
+        break;
+      }
+      if (result > EXCEL_MAXIMUM_COLUMNS)
         break;
       p++;
     }
@@ -1402,6 +1409,8 @@ int xlsxioread_list_sheets_resumable_callback (const XLSXIOCHAR* name, void* cal
 void xlsxioread_find_main_sheet_file_callback (ZIPFILETYPE* zip, const XML_Char* filename, const XML_Char* contenttype, void* callbackdata)
 {
   XML_Char** data = (XML_Char**)callbackdata;
+  if (*data)
+    free(*data);
   *data = XML_Char_dup(filename);
 }
 

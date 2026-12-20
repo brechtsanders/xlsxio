@@ -1,3 +1,5 @@
+0.2.40
+
 0.2.39
 
  * fix memory leak in xlsxioread_sheet_next_cell() reported by Zackary Loevseth

@@ -47,6 +47,16 @@ int append_buffer_data (char** pdata, size_t* pdatalen, const char* bufferdata, 
   return 0;
 }
 
+static void write_cell (xlsxiowriter xlsxiowrite, char* value, size_t valuelen, int header)
+{
+  if (value)
+    value[valuelen] = 0;
+  if (header)
+    xlsxiowrite_add_column(xlsxiowrite, value, 0);
+  else
+    xlsxiowrite_add_cell_string(xlsxiowrite, value);
+}
+
 void show_help ()
 {
   printf(
@@ -188,13 +198,7 @@ int main (int argc, char* argv[])
                 //detect CRLF line breaks and skip CR
                 if (buf[bufpos] == '\n' && valuelen > 0 && value[valuelen - 1] == '\r')
                   valuelen--;
-                //write cell value
-                if (value)
-                  value[valuelen] = 0;
-                if (toprow && toprowheaders)
-                  xlsxiowrite_add_column(xlsxiowrite, value, 0);
-                else
-                  xlsxiowrite_add_cell_string(xlsxiowrite, value);
+                write_cell(xlsxiowrite, value, valuelen, toprow && toprowheaders);
                 //clean up cell value
                 free(value);
                 value = NULL;
@@ -224,6 +228,11 @@ int main (int argc, char* argv[])
           append_buffer_data(&value, &valuelen, buf + bufstart, bufpos - bufstart);
           bufstart = 0;
           bufpos = 0;
+        }
+        //write the last field even if the file ends without a newline
+        if (value && unquoted && lastchar != '\n' && !ferror(src)) {
+          write_cell(xlsxiowrite, value, valuelen, toprow && toprowheaders);
+          xlsxiowrite_next_row(xlsxiowrite);
         }
         //close .xlsx file
         xlsxiowrite_close(xlsxiowrite);

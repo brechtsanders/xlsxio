@@ -250,9 +250,7 @@ enum XML_Status expat_process_zip_file_resume (ZIPFILEENTRYTYPE* zipfile, XML_Pa
 }
 
 //compare XML name ignoring case and ignoring namespace (returns 0 on match)
-#ifdef ASSUME_NO_NAMESPACE
-#define XML_Char_icmp_ins XML_Char_icmp
-#else
+#ifndef ASSUME_NO_NAMESPACE
 int XML_Char_icmp_ins (const XML_Char* value, const XML_Char* name)
 {
   size_t valuelen;

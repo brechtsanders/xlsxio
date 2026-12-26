@@ -8,6 +8,13 @@
 extern "C" {
 #endif
 
+//compare XML name ignoring case and ignoring namespace (returns 0 on match)
+#ifdef ASSUME_NO_NAMESPACE
+#define XML_Char_icmp_ins XML_Char_icmp
+#else
+int XML_Char_icmp_ins (const XML_Char* value, const XML_Char* name);
+#endif
+
 struct sharedstringlist {
   XML_Char** strings;
   size_t numstrings;

@@ -171,14 +171,11 @@ int main (int argc, char* argv[])
       if ((xlsxiowrite = xlsxiowrite_open(filename, sheetname)) != NULL) {
         xlsxiowrite_set_detection_rows(xlsxiowrite, xlsxdetectionrows);
         xlsxiowrite_set_row_height(xlsxiowrite, 1);
-        //skip UTF-8 BOM header if present
-        unsigned char bom[3];
-        if (!(fread(bom, 1, 3, src) == 3 && bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF)) {
-          fseek(src, 0, SEEK_SET);
-        }
-        //process CSV file
+        //keep the first bytes in the buffer unless they are a UTF-8 BOM
         char buf[BUFFER_SIZE];
-        size_t buflen = 0;
+        size_t buflen = fread(buf, 1, 3, src);
+        if (buflen == 3 && memcmp(buf, "\xEF\xBB\xBF", 3) == 0)
+          buflen = 0;
         size_t bufstart = 0;
         size_t bufpos = 0;
         char* value = NULL;
@@ -186,8 +183,11 @@ int main (int argc, char* argv[])
         size_t unquoted = 1;
         char lastchar = 0;
         int toprow = 1;
-        //read data one buffer at a tome
-        while ((buflen = fread(buf, 1, BUFFER_SIZE, src)) > 0) {
+        //fill the rest of the first buffer, then read full buffers
+        for (;;) {
+          buflen += fread(buf + buflen, 1, sizeof(buf) - buflen, src);
+          if (!buflen)
+            break;
           //process each character in buffer
           while (bufpos < buflen) {
             if (unquoted) {
@@ -226,6 +226,7 @@ int main (int argc, char* argv[])
           }
           //dump data at end of buffer and reset counters
           append_buffer_data(&value, &valuelen, buf + bufstart, bufpos - bufstart);
+          buflen = 0;
           bufstart = 0;
           bufpos = 0;
         }

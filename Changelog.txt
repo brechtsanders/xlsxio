@@ -1,16 +1,18 @@
 0.2.40
 
+ * PR to fix tp keep last CSV field when file ends without newline in xlsxio_csv2xlsx.c (#158)
+
 0.2.39
 
  * fix memory leak in xlsxioread_sheet_next_cell() reported by Zackary Loevseth
  * PR from bararchy to restrict maximum number of colums to avoid denial of service (#153)
- * PR to fix memory leak when multiple main workbook overrides are present (#157)
+ * PR from gyy147852qq-boop to fix memory leak when multiple main workbook overrides are present (#157)
 
 0.2.38
 
 2026-12-11
 
-* PR from  56steve to fix  NULL dereference on <Relationship> without Id - (#156, fixes issues #151 and #155)
+* PR from 56steve to fix  NULL dereference on <Relationship> without Id - (#156, fixes issues #151 and #155)
 
 0.2.37
 

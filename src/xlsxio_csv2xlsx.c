@@ -229,7 +229,7 @@ int main (int argc, char* argv[])
           bufstart = 0;
           bufpos = 0;
         }
-        //write the last field even if the file ends without a newline
+        //write last field even if file ends without newline
         if (value && unquoted && lastchar != '\n' && !ferror(src)) {
           write_cell(xlsxiowrite, value, valuelen, toprow && toprowheaders);
           xlsxiowrite_next_row(xlsxiowrite);

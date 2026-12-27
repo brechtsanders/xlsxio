@@ -812,6 +812,17 @@ DLL_EXPORT_XLSXIO void xlsxioread_list_sheets (xlsxioreader handle, xlsxioread_l
 {
   if (!handle || !callback)
     return;
+#ifdef USE_MINIZIP
+  xlsxioreadersheetlist list = xlsxioread_sheetlist_open(handle);
+  if (!list)
+    return;
+  const XLSXIOCHAR* name;
+  while ((name = xlsxioread_sheetlist_next(list)) != NULL) {
+    if (callback(name, callbackdata) != 0)
+      break;
+  }
+  xlsxioread_sheetlist_close(list);
+#else
   //process contents of main sheet
   struct main_sheet_list_callback_data sheetcallbackdata = {
     .xmlparser = NULL,
@@ -822,6 +833,7 @@ DLL_EXPORT_XLSXIO void xlsxioread_list_sheets (xlsxioreader handle, xlsxioread_l
   iterate_files_by_contenttype(handle->zip, xlsm_content_type, xlsxioread_list_sheets_callback, &sheetcallbackdata, &sheetcallbackdata.xmlparser);
   iterate_files_by_contenttype(handle->zip, xltx_content_type, xlsxioread_list_sheets_callback, &sheetcallbackdata, &sheetcallbackdata.xmlparser);
   iterate_files_by_contenttype(handle->zip, xltm_content_type, xlsxioread_list_sheets_callback, &sheetcallbackdata, &sheetcallbackdata.xmlparser);
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -1390,13 +1402,50 @@ DLL_EXPORT_XLSXIO int xlsxioread_process (xlsxioreader handle, const XLSXIOCHAR*
 ////////////////////////////////////////////////////////////////////////
 
 struct xlsxio_read_sheetlist_struct {
+#ifdef USE_MINIZIP
+  struct sharedstringlist* names;
+  size_t index;
+#else
   xlsxioreader handle;
   ZIPFILEENTRYTYPE* zipfile;
   struct main_sheet_list_callback_data sheetcallbackdata;
   XML_Parser xmlparser;
   XML_Char* nextsheetname;
+#endif
 };
 
+#ifdef USE_MINIZIP
+static int collect_sheet_name (const XLSXIOCHAR* name, void* callbackdata)
+{
+  return sharedstringlist_add_string((struct sharedstringlist*)callbackdata, name);
+}
+
+// No need to parse defined names and other metadata following the sheet list.
+static void finish_sheet_names (void* callbackdata, const XML_Char* name)
+{
+  struct main_sheet_list_callback_data* data = (struct main_sheet_list_callback_data*)callbackdata;
+  if (XML_Char_icmp_ins(name, X("sheets")) == 0)
+    XML_StopParser(data->xmlparser, XML_TRUE);
+}
+
+// Minizip has one current entry. Finish reading the workbook before a caller
+// opens a worksheet on the same archive.
+static int read_sheet_names (ZIPFILETYPE* zip, const XML_Char* filename, struct sharedstringlist* names)
+{
+  struct main_sheet_list_callback_data data = {NULL, collect_sheet_name, names};
+  ZIPFILEENTRYTYPE* zipfile = XML_Char_openzip(zip, filename, 0);
+  enum XML_Status status = XML_STATUS_ERROR;
+  if (!zipfile)
+    return 0;
+  data.xmlparser = expat_process_zip_file_suspendable(zipfile, main_sheet_list_expat_callback_element_start, finish_sheet_names, NULL, &data);
+  if (data.xmlparser) {
+    status = expat_process_zip_file_resume(zipfile, data.xmlparser);
+    XML_ParserFree(data.xmlparser);
+  }
+  unzCloseCurrentFile(zipfile);
+  return status == XML_STATUS_SUSPENDED || status == XML_STATUS_OK;
+}
+#else
 int xlsxioread_list_sheets_resumable_callback (const XLSXIOCHAR* name, void* callbackdata)
 {
   //struct main_sheet_list_callback_data* data = (struct main_sheet_list_callback_data*)callbackdata;
@@ -1405,6 +1454,7 @@ int xlsxioread_list_sheets_resumable_callback (const XLSXIOCHAR* name, void* cal
   XML_StopParser(data->xmlparser, XML_TRUE);
   return 0;
 }
+#endif
 
 void xlsxioread_find_main_sheet_file_callback (ZIPFILETYPE* zip, const XML_Char* filename, const XML_Char* contenttype, void* callbackdata)
 {
@@ -1429,8 +1479,18 @@ DLL_EXPORT_XLSXIO xlsxioreadersheetlist xlsxioread_sheetlist_open (xlsxioreader 
     return NULL;
   //process contents of main sheet
   xlsxioreadersheetlist result;
-  if ((result = (xlsxioreadersheetlist)malloc(sizeof(struct xlsxio_read_sheetlist_struct))) == NULL)
+  if ((result = (xlsxioreadersheetlist)malloc(sizeof(struct xlsxio_read_sheetlist_struct))) == NULL) {
+    free(mainsheetfile);
     return NULL;
+  }
+#ifdef USE_MINIZIP
+  result->index = 0;
+  result->names = sharedstringlist_create();
+  if (!result->names || !read_sheet_names(handle->zip, mainsheetfile, result->names)) {
+    xlsxioread_sheetlist_close(result);
+    result = NULL;
+  }
+#else
   result->handle = handle;
   result->sheetcallbackdata.xmlparser = NULL;
   result->sheetcallbackdata.callback = xlsxioread_list_sheets_resumable_callback;
@@ -1440,6 +1500,7 @@ DLL_EXPORT_XLSXIO xlsxioreadersheetlist xlsxioread_sheetlist_open (xlsxioreader 
   if ((result->zipfile = XML_Char_openzip(handle->zip, mainsheetfile, 0)) != NULL) {
     result->xmlparser = expat_process_zip_file_suspendable(result->zipfile, main_sheet_list_expat_callback_element_start, NULL, NULL, &result->sheetcallbackdata);
   }
+#endif
   //clean up
   free(mainsheetfile);
   return result;
@@ -1449,21 +1510,26 @@ DLL_EXPORT_XLSXIO void xlsxioread_sheetlist_close (xlsxioreadersheetlist sheetli
 {
   if (!sheetlisthandle)
     return;
+#ifdef USE_MINIZIP
+  sharedstringlist_destroy(sheetlisthandle->names);
+#else
   if (sheetlisthandle->xmlparser)
     XML_ParserFree(sheetlisthandle->xmlparser);
   if (sheetlisthandle->zipfile)
-#ifdef USE_MINIZIP
-    unzCloseCurrentFile(sheetlisthandle->zipfile);
-#else
     zip_fclose(sheetlisthandle->zipfile);
-#endif
   free(sheetlisthandle->nextsheetname);
+#endif
   free(sheetlisthandle);
 
 }
 
 DLL_EXPORT_XLSXIO const XLSXIOCHAR* xlsxioread_sheetlist_next (xlsxioreadersheetlist sheetlisthandle)
 {
+#ifdef USE_MINIZIP
+  if (sheetlisthandle->index >= sharedstringlist_size(sheetlisthandle->names))
+    return NULL;
+  return sharedstringlist_get(sheetlisthandle->names, sheetlisthandle->index++);
+#else
   if (!sheetlisthandle->zipfile || !sheetlisthandle->xmlparser)
     return NULL;
   free(sheetlisthandle->nextsheetname);
@@ -1473,6 +1539,7 @@ DLL_EXPORT_XLSXIO const XLSXIOCHAR* xlsxioread_sheetlist_next (xlsxioreadersheet
     return NULL;
   }
   return sheetlisthandle->nextsheetname;
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////

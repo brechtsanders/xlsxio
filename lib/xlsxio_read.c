@@ -941,6 +941,7 @@ struct data_sheet_callback_data {
   size_t colnr;
   size_t cols;
   size_t colsnotnull;
+  int rowpending;                     //next_row requested a row, first cell or row end not yet consumed
   XML_Char* celldata;
   size_t celldatalen;
   cell_string_type_enum cell_string_type;
@@ -963,6 +964,7 @@ void data_sheet_callback_data_initialize (struct data_sheet_callback_data* data,
   data->colnr = 0;
   data->cols = 0;
   data->colsnotnull = 0;
+  data->rowpending = 0;
   data->celldata = NULL;
   data->celldatalen = 0;
   data->cell_string_type = none;
@@ -1064,11 +1066,14 @@ void data_sheet_expat_callback_find_row_start (void* callbackdata, const XML_Cha
       data->colnr = 0;
       data->colsnotnull = 0;
       XML_SetElementHandler(data->xmlparser, data_sheet_expat_callback_find_cell_start, data_sheet_expat_callback_find_row_end);
-      //for non-calback method suspend here on new row
-      if (data->flags & XLSXIOREAD_NO_CALLBACK) {
-        if (!skippedemptyrow) {
-          XML_StopParser(data->xmlparser, XML_TRUE);
-        }
+      //When seeking a row, wait for its first cell or end to resolve skipped rows.
+      if (data->rowpending) {
+        const XML_Char* ref = get_expat_attr_by_name(atts, X("r"));
+        long rownr = ref ? XML_Char_tol(ref) : 0;
+        if (rownr > 0)
+          data->rownr = (size_t)rownr;
+      } else if ((data->flags & XLSXIOREAD_NO_CALLBACK) && !skippedemptyrow) {
+        XML_StopParser(data->xmlparser, XML_TRUE);
       }
     } else {
       //skip hidden row
@@ -1511,24 +1516,35 @@ DLL_EXPORT_XLSXIO void xlsxioread_sheet_close (xlsxioreadersheet sheethandle)
 DLL_EXPORT_XLSXIO int xlsxioread_sheet_next_row (xlsxioreadersheet sheethandle)
 {
   enum XML_Status status;
+  struct data_sheet_callback_data* data;
+  int padding;
   if (!sheethandle) {
     return 0;
   }
+  data = &sheethandle->processcallbackdata;
   sheethandle->lastcolnr = 0;
-  //when padding rows don't retrieve new data
-  if (sheethandle->paddingrow) {
-    if (sheethandle->paddingrow < sheethandle->processcallbackdata.rownr) {
-      return 3;
-    } else {
-      sheethandle->paddingrow = 0;
-      return 2;
+  sheethandle->paddingcol = 0;
+  padding = (sheethandle->paddingrow != 0);
+  data->rowpending = 1;
+  if (!padding) {
+    //Discard unread cells, then keep the next row's first cell for next_cell.
+    do {
+      status = expat_process_zip_file_resume(sheethandle->zipfile, data->xmlparser);
+    } while (status == XML_STATUS_SUSPENDED && data->rownr <= sheethandle->lastrownr);
+    if (status != XML_STATUS_SUSPENDED) {
+      data->rowpending = 0;
+      return 0;
     }
   }
-  sheethandle->paddingcol = 0;
-  //go to beginning of next row
-  while ((status = expat_process_zip_file_resume(sheethandle->zipfile, sheethandle->processcallbackdata.xmlparser)) == XML_STATUS_SUSPENDED && sheethandle->processcallbackdata.colnr != 0) {
+  //Expose each missing row without advancing the parser past the buffered one.
+  if (!(data->flags & XLSXIOREAD_SKIP_EMPTY_ROWS) && sheethandle->lastrownr + 1 < data->rownr) {
+    sheethandle->paddingrow = ++sheethandle->lastrownr;
+    sheethandle->paddingcol = 1;
+    return padding ? 3 : 1;
   }
-  return (status == XML_STATUS_SUSPENDED ? 1 : 0);
+  sheethandle->paddingrow = 0;
+  sheethandle->lastrownr = data->rownr;
+  return padding ? 2 : 1;
 }
 
 DLL_EXPORT_XLSXIO XLSXIOCHAR* xlsxioread_sheet_next_cell (xlsxioreadersheet sheethandle)
@@ -1541,8 +1557,8 @@ DLL_EXPORT_XLSXIO XLSXIOCHAR* xlsxioread_sheet_next_cell (xlsxioreadersheet shee
     if ((/*sheethandle->processcallbackdata.cols > 0 &&*/ sheethandle->paddingcol > sheethandle->processcallbackdata.cols) || (sheethandle->processcallbackdata.flags & XLSXIOREAD_SKIP_EMPTY_CELLS)) {
       //last empty column added, finish row
       sheethandle->paddingcol = 0;
-      //when padding rows prepare for the next one
-      if (sheethandle->paddingrow) {
+      //Only advance here when next_row hasn't already selected the padding row.
+      if (sheethandle->paddingrow && !sheethandle->processcallbackdata.rowpending) {
         sheethandle->lastrownr++;
         sheethandle->paddingrow++;
         if (sheethandle->paddingrow + 1 < sheethandle->processcallbackdata.rownr) {
@@ -1564,12 +1580,15 @@ DLL_EXPORT_XLSXIO XLSXIOCHAR* xlsxioread_sheet_next_cell (xlsxioreadersheet shee
     return NULL;
   }
   //get value
-  if (!sheethandle->processcallbackdata.celldata)
+  if (sheethandle->processcallbackdata.rowpending) {
+    sheethandle->processcallbackdata.rowpending = 0;
+  } else if (!sheethandle->processcallbackdata.celldata) {
     if (expat_process_zip_file_resume(sheethandle->zipfile, sheethandle->processcallbackdata.xmlparser) != XML_STATUS_SUSPENDED) {
       if (sheethandle->processcallbackdata.celldata)
        free(sheethandle->processcallbackdata.celldata);
       sheethandle->processcallbackdata.celldata = NULL;
     }
+  }
   //insert empty rows if needed
   if (!(sheethandle->processcallbackdata.flags & XLSXIOREAD_SKIP_EMPTY_ROWS) && sheethandle->lastrownr + 1 < sheethandle->processcallbackdata.rownr) {
     sheethandle->paddingrow = sheethandle->lastrownr + 1;
